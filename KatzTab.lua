@@ -7,14 +7,15 @@
 --
 -- Written for Lua 5.0 (no #, no %, no string.match).
 
-local VERSION = "1.7"
+local VERSION = "1.8"
 
 local DEFAULTS = {
   enabled = true,
   range   = 40,    -- yards
   height  = 10,    -- max yards above or below you, 0 = no limit
   lock    = false, -- true: while fighting, only cycle enemies that are in combat
-  marks   = true,  -- skull first, then X, then everyone else
+  marks   = true,  -- marked enemies first, in the order below
+  order   = "87",  -- raid mark numbers, first to last (8 skull, 7 X, ... 1 star)
   closest = false, -- only cycle the closest 3
   los     = true,  -- need line of sight
   reset   = 3,     -- seconds without a press before the cycle starts over
@@ -24,6 +25,9 @@ local REAR_RANGE = 10    -- attackers behind you count within this range
 local CLOSEST_COUNT = 3
 local MELEE = 3          -- line of sight is unreliable this close
 local COARSE_HEIGHT = 6  -- the only height step UnitXP lets us detect
+
+local MARKS = { "star", "circle", "diamond", "triangle", "moon", "square", "X", "skull" }
+local PLACES = { "1st", "2nd", "3rd", "4th", "5th", "6th", "7th", "8th" }
 
 local db = DEFAULTS
 local seen = {}          -- guid -> last time we knew the unit existed
@@ -247,7 +251,8 @@ local function judge(guid, plates)
   local mark = 0
   if db.marks then
     local icon = GetRaidTargetIndex(guid)
-    if icon == 8 then mark = 2 elseif icon == 7 then mark = 1 end
+    local place = icon and string.find(db.order, icon, 1, true)
+    if place then mark = 9 - place end -- higher goes first
   end
 
   local score = off + dist / db.range
@@ -271,8 +276,9 @@ end
 local function collect()
   local plates = readPlates()
   if db.marks then
-    remember(guidOf("mark8")) -- SuperWoW units for the raid marks
-    remember(guidOf("mark7"))
+    for i = 1, string.len(db.order) do -- SuperWoW units for the raid marks
+      remember(guidOf("mark" .. string.sub(db.order, i, i)))
+    end
   end
   prune()
   local list, done = {}, {}
@@ -582,6 +588,30 @@ local function sliderText(key)
   return "Height limit: " .. v .. " yards"
 end
 
+local function orderText()
+  if db.order == "" then return "none" end
+  local text = ""
+  for i = 1, string.len(db.order) do
+    text = text .. (i > 1 and ", " or "") .. MARKS[tonumber(string.sub(db.order, i, i))]
+  end
+  return text
+end
+
+-- Turns "skull x square" into "876". Returns nil and the word it can't use.
+local function parseOrder(text)
+  local order = ""
+  for word in string.gfind(text, "[^%s,]+") do
+    local icon
+    if word == "cross" then word = "x" end
+    for i = 1, 8 do
+      if string.lower(MARKS[i]) == word then icon = i end
+    end
+    if not icon or string.find(order, icon, 1, true) then return nil, word end
+    order = order .. icon
+  end
+  return order
+end
+
 local function refresh()
   if not window then return end
   -- SetValue runs OnValueChanged, which must not write back while we load
@@ -594,6 +624,12 @@ local function refresh()
   widgets.lock:SetChecked(db.lock)
   widgets.los:SetChecked(db.los)
   widgets.marks:SetChecked(db.marks)
+  for icon = 1, 8 do
+    local b = widgets["mark" .. icon]
+    local place = string.find(db.order, icon, 1, true)
+    b.place:SetText(place and PLACES[place] or "-")
+    b:SetAlpha((place and db.marks) and 1 or 0.35)
+  end
   widgets.closest:SetChecked(db.closest)
   widgets.debug:SetChecked(debugOn)
   refreshing = nil
@@ -654,9 +690,38 @@ local function addCheck(key, y, title, tip)
   c:SetScript("OnClick", function()
     local on = this:GetChecked() and true or false
     if key == "debug" then debugOn = on else db[key] = on end
+    refresh()
   end)
   addTooltip(c, title, tip)
   widgets[key] = c
+end
+
+-- Click a mark to put it last in the order, click it again to take it out.
+local function addMark(icon, x, y)
+  local b = CreateFrame("Button", "KatzTabMark" .. icon, window)
+  b:SetWidth(24)
+  b:SetHeight(24)
+  b:SetPoint("TOPLEFT", window, "TOPLEFT", x, y)
+  local t = b:CreateTexture(nil, "ARTWORK")
+  t:SetAllPoints(b)
+  t:SetTexture("Interface\\TargetingFrame\\UI-RaidTargetingIcons")
+  local row = icon > 4 and 1 or 0
+  local col = icon - 1 - row * 4
+  t:SetTexCoord(col * 0.25, (col + 1) * 0.25, row * 0.25, (row + 1) * 0.25)
+  b.place = b:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+  b.place:SetPoint("TOP", b, "BOTTOM", 0, -2)
+  b:SetScript("OnClick", function()
+    local place = string.find(db.order, icon, 1, true)
+    if place then
+      db.order = string.sub(db.order, 1, place - 1) .. string.sub(db.order, place + 1)
+    else
+      db.order = db.order .. icon
+    end
+    refresh()
+  end)
+  addTooltip(b, "Target order: " .. MARKS[icon],
+    "Click to add this mark at the end of the order. Click again to take it out. Marks with no number are treated like unmarked enemies.")
+  widgets["mark" .. icon] = b
 end
 
 local function addButton(key, text, point, x, onClick)
@@ -673,7 +738,7 @@ local function createWindow()
   window = CreateFrame("Frame", "KatzTabWindow", UIParent)
   window:Hide()
   window:SetWidth(330)
-  window:SetHeight(462)
+  window:SetHeight(506)
   window:SetFrameStrata("DIALOG")
   if db.x and db.y then
     window:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", db.x, db.y)
@@ -713,19 +778,20 @@ local function createWindow()
     "Skips enemies this far above or below you. The exact number needs ClassicAPI. With only UnitXP_SP3 the limit is always 6 yards.")
   addSlider("reset", -198, "Start over",
     "After this long without pressing Tab, the next press starts from the best target again.")
-  addCheck("marks", -232, "Skull and X first",
-    "A new cycle starts with skull, then X, then everyone else. They must be in range and in front of you like any other enemy.")
-  addCheck("closest", -258, "Only cycle the closest 3 enemies",
-    "Tab goes through 3 enemies at most, nearest first. With skull and X first turned on, marked enemies take the first of the 3 places.")
-  addCheck("lock", -284, "In a fight, only enemies in combat",
+  addCheck("marks", -232, "Marked enemies first",
+    "A new cycle starts with marked enemies in the order below, then everyone else. They must be in range and in front of you like any other enemy.")
+  for icon = 8, 1, -1 do addMark(icon, 37 + (8 - icon) * 33, -260) end
+  addCheck("closest", -302, "Only cycle the closest 3 enemies",
+    "Tab goes through 3 enemies at most, nearest first. With marked enemies first turned on, they take the first of the 3 places.")
+  addCheck("lock", -328, "In a fight, only enemies in combat",
     "While you fight, Tab prefers enemies that are in combat. It can still pick others if your target is not in combat, or if you have no target and nobody in combat can be picked. Does nothing out of combat.")
-  addCheck("los", -310, "Need line of sight",
+  addCheck("los", -354, "Need line of sight",
     "Skips enemies behind walls. Needs UnitXP_SP3 or ClassicAPI.")
-  addCheck("debug", -336, "Explain each press in chat",
+  addCheck("debug", -380, "Explain each press in chat",
     "Lists every enemy and why it was used or skipped. Turns off when you log out.")
 
   widgets.status = window:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-  widgets.status:SetPoint("TOP", window, "TOP", 0, -374)
+  widgets.status:SetPoint("TOP", window, "TOP", 0, -418)
   widgets.status:SetWidth(290)
 
   addButton("bind", "Fix Tab key", "BOTTOMLEFT", 28, function()
@@ -755,11 +821,12 @@ local function status()
     .. "  combat lock " .. (db.lock and "on" or "off")
     .. "  line of sight " .. (db.los and "on" or "off")
     .. "  reset " .. db.reset .. "s"
-    .. "  skull and X first " .. (db.marks and "on" or "off")
+    .. "  marked first " .. (db.marks and "on" or "off")
     .. "  closest 3 " .. (db.closest and "on" or "off"))
+  say("  mark order: " .. orderText())
   local action = GetBindingAction("TAB")
   say("  Tab runs: " .. ((action and action ~= "") and action or "nothing"))
-  say("  /ktab range 40 | height 10 | reset 3 | marks | closest | lock | los | bind | debug | on | off")
+  say("  /ktab range 40 | height 10 | reset 3 | marks | order skull x square | closest | lock | los | bind | debug | on | off")
 end
 
 SLASH_KATZTAB1 = "/ktab"
@@ -784,7 +851,17 @@ SlashCmdList["KATZTAB"] = function(msg)
     say("combat lock " .. (db.lock and "on" or "off"))
   elseif cmd == "marks" then
     db.marks = not db.marks
-    say("skull and X first " .. (db.marks and "on" or "off"))
+    say("marked enemies first " .. (db.marks and "on" or "off"))
+  elseif cmd == "order" then
+    if rest ~= "" then
+      local order, bad = parseOrder(rest)
+      if not order then
+        say("can't use \"" .. bad .. "\". Name each mark once: skull, x, square, moon, triangle, diamond, circle, star")
+        return
+      end
+      db.order = order
+    end
+    say("mark order: " .. orderText() .. (db.marks and "" or " (marked enemies first is off)"))
   elseif cmd == "closest" then
     db.closest = not db.closest
     say("only the closest " .. CLOSEST_COUNT .. " enemies " .. (db.closest and "on" or "off"))

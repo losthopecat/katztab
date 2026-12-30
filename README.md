@@ -9,7 +9,7 @@ The original 1.12 Tab only looks in a narrow cone in front of your character, no
 KatzTab picks the target fresh on every press:
 
 - Enemies near you and near the middle of your screen come first.
-- Skull goes first, then X, then everyone else.
+- Marked enemies go first, in an order you choose (skull, then X by default), then everyone else.
 - Every enemy on your screen gets a turn before any repeats. Enemies in front of you but too far away for a nameplate come after those with one.
 - Enemies behind walls, out of range, or too far above or below you are skipped.
 - Shift-Tab goes back.
@@ -42,8 +42,9 @@ Type `/ktab` to open the settings window. Changes apply right away.
 | Range | 40 yards | How far away an enemy can be |
 | Height limit | 10 yards | Skips enemies this far above or below you. Exact with ClassicAPI only. With just UnitXP_SP3 it is always 6 yards |
 | Start the cycle over after | 3 sec | After this long without a press, Tab starts from the best target again |
-| Skull and X first | On | Skull, then X, then everyone else |
-| Only cycle the closest 3 enemies | Off | At most 3 enemies, nearest first. Marked enemies take the first places if "Skull and X first" is on |
+| Marked enemies first | On | Marked enemies in your order, then everyone else |
+| Mark icons | Skull, X | The order. Click a mark to add it at the end, click it again to take it out. Marks without a number count as unmarked |
+| Only cycle the closest 3 enemies | Off | At most 3 enemies, nearest first. Marked enemies take the first places if "Marked enemies first" is on |
 | In a fight, only enemies in combat | Off | While you fight, Tab prefers enemies in combat. It can still pick others if your target is not in combat, or if you have no target and nobody in combat can be picked |
 | Need line of sight | On | Skips enemies behind walls |
 | Explain each press in chat | Off | Lists every enemy and why it was used or skipped |
@@ -57,7 +58,8 @@ Type `/ktab` to open the settings window. Changes apply right away.
 | `/ktab range 40` | Set the range, 5 to 60 |
 | `/ktab height 10` | Set the height limit, 0 to 60 (0 is off) |
 | `/ktab reset 3` | Set the seconds before the cycle starts over, 1 to 30 |
-| `/ktab marks` | Skull and X first, on or off |
+| `/ktab marks` | Marked enemies first, on or off |
+| `/ktab order skull x square` | Set the mark order. Without names it prints the current one |
 | `/ktab closest` | Closest 3 only, on or off |
 | `/ktab lock` | Only enemies in combat during a fight, on or off |
 | `/ktab los` | Line of sight, on or off |

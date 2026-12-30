@@ -1,7 +1,7 @@
 ## Interface: 11200
 ## Title: KatzTab
 ## Notes: Tab targeting that works like the Blizzard Classic client. Needs SuperWoW; UnitXP_SP3 or ClassicAPI recommended. /ktab
-## Version: 1.7
+## Version: 1.8
 ## SavedVariables: KatzTabDB
 
 KatzTab.lua
