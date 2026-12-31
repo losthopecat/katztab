@@ -80,3 +80,5 @@ Type `/ktab` to open the settings window. Changes apply right away.
 
 - With UnitXP_SP3 but not ClassicAPI, KatzTab can tell that an enemy is 6 or more yards off your level, but not how far. Outdoors, or if that enemy is in combat, it can still be picked when there is nothing else to target.
 - Blizzard has not published its exact targeting formula, so this is close to Classic, not identical.
+
+AI assistance was used to create this.
